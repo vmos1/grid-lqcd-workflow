@@ -65,7 +65,7 @@ Updated on 2026-11-23 10:07 CST · fnal_lq
 
 ## Launching on lq2 (GPU)
 
-Updated on 2026-11-23 10:07 CST · fnal_lq
+Updated on 2026-11-30 12:08 CST · fnal_lq
 
 - **gompi, one rank per GPU, whole nodes, QOS normal.** Each rank's GPU and that GPU's NUMA
   node are set by the launcher's `select_gpu` wrapper (`--cpu-bind=none`). 48³: 4 nodes ×
@@ -80,8 +80,10 @@ Updated on 2026-11-23 10:07 CST · fnal_lq
   loaded by `lq.sh` with `hpcx-init.sh` and `hpcx_load`) groups the ranks but cannot be
   started by `srun` (no munge plugin in its PMIx), so it needs `LQ_LAUNCHER=mpirun` and one
   node. Neither is needed on whole nodes.
-- **Memory:** 48³ peaks at ~30.5 of 80 GB per GPU at `--device-mem 8000`; a larger cap is
-  open (Perlmutter measured −8% at 16000).
+- **Memory cap: `--device-mem 32000` is the default** of `traj48_lq.sh` and `forces48_lq.sh`
+  (commit 33daef2). 48³ trajectories 2001–2002 (job 1365355): MD −13.6% at 16000 and −15.8% at
+  32000 against 8000, physics bit-identical; GPU peak 30 / 37 / 54 of 80 GB. Pass
+  `DEVICE_MEM_MB=8000` (Perlmutter's 40 GB value) for a like-for-like timing.
 
 ## Launching on lq3 (CPU)
 
@@ -110,6 +112,37 @@ Updated on 2026-11-24 09:14 CST · fnal_lq
   trajectories 2011–2012 (job 1364701, 6 nodes) MD fell from 1.77× to ~1.57× Perlmutter's,
   ~1.6 h per trajectory. Set a variable empty to switch its setting off. Not yet tried:
   multigrid rebuild cadence (only visible in trajectories).
+
+## Chroma on lq2 and lq3
+
+Updated on 2026-11-30 12:08 CST · fnal_lq
+
+Details and numbers: `__docs/2026_11_18_handoff_lq_port.md` §7f.
+
+- **lq2: use our build, `CHROMA_STACK=gpu-lq2`** (`5_studies/chroma_inputs/lq/env_chroma_lq.sh`;
+  the default is still `group`). `installs/external/chroma-gpu-lq2`: Perlmutter's sources on
+  gompi's Open MPI 4.1.5 + UCX-CUDA, CUDA 12.2.1, with `QUDA_ENABLE_GDR=1` by default. 48³
+  trajectory 1,725 s (Perlmutter 1,652). The group install (`install_oct_2025`, NVHPC Open MPI
+  3.1.5) sends inter-node MPI over TCP (2.9 GB/s): never time it.
+- **lq2 runs:** `chroma_baseg_mds.sh` (one run) or `chroma_baseg_coldwarm_job.sh` (a cold run that
+  fills QUDA's tune cache, then the timed warm run in the same allocation); `-poolsize 20g`;
+  `MIN_NET_GBS=6` stops a job whose network probe shows the TCP fallback.
+- **lq3: one MPI rank per core.** `installs/external/chroma-cpu-lq3-qopmg` (QDP++, QPhiX AVX-512,
+  QOP-MG through QOPQDP). QOP-MG's libraries barely use threads: at 16³ its setup is 28× faster
+  at 64 × 1 than at 4 × 16 per node. 48³: 6 nodes × 64 × 1, `-geom 2 4 4 12`, through
+  `chroma_baseg_cpu_job.sh` with `--ntasks-per-node=64 --cpus-per-task=1` and `INPUT_SRC`,
+  `CHROMA_PREFIX`, `GEOM`.
+- **lq3 multigrid blocks** must leave whole blocks on every rank at each level;
+  `qopmg_tune48_make.py` checks a set. At 48³ on `2 4 4 12`, blocks 4 4 4 4 / 3 3 3 2 or
+  6 4 4 4 / 2 3 3 2 solve in ~4.2–4.3 s against 8.3 s for the original 3 3 3 4 / 2 2 2 2
+  (jobs 1367008, 1368242); null-vector counts other than 24/32 stop converging.
+- **lq3 traps:** the QPhiX multi-shift solver is `QPHIX_CLOVER_MULTI_SHIFT_INVERTER`; mg_proto
+  on its QPhiX backend gives wrong answers (job 1365196), and Chroma uses mg_proto and mgproton
+  only outside HMC; a 48³ CPU trajectory is ~3.2 h with the original blocks, so give jobs 12 h.
+- **Builds:** `1_build_chroma/lq/build_chroma_gpu.sh` (on an EL8 lq1 node: lq2 runs EL8, lq3 EL9)
+  and `build_qopmg.sh` (lq3). Fetch on the login node; compute nodes cannot download. lq1 nodes
+  lack `tinfo.pc` (the GPU script supplies an empty one); QDP/C's include dirs must stay out of
+  chroma's `CXXFLAGS` (its `qdp.h` shadows QDP++'s); two chroma patches in `1_build_chroma/lq/patches/`.
 
 ## Building
 
