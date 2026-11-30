@@ -1,0 +1,11 @@
+# QOP-MG parameter sets for qopmg_tune48.sh, one per line: name<TAB>Tag=value|Tag=value (tags inside the
+# propagator's <InvertParam>). A name alone is the base (qopmg_tune48_prop.ini.xml as written, = the 48^3
+# HMC input's settings). Blocking takes each level's block separated by '/'. Each set changes one thing
+# from the base, so its effect is read directly. The first set that runs is the prop_corr reference.
+base
+nv16_24	NumNullVecs=16 24
+nv32_32	NumNullVecs=32 32
+post4	NumPostHits=4 4
+crs05	CoarseResidual=0.05 0.05|CoarseMaxIter=24 16
+blk4444	Blocking=4 4 4 4/3 3 3 2
+blk6334	Blocking=6 3 3 4/2 2 2 2

@@ -1,0 +1,118 @@
+<?xml version="1.0"?>
+<chroma>
+<annotation>
+lq3 QOP-MG tuning probe at 48^3 x 96 (chroma binary; qopmg_tune48.sh writes one copy per parameter set).
+One point-source propagator (upper spin components: 6 solves) on cfg_2000 at the light mass of the baseline
+HMC (-0.2416, c_sw 1.20536588031793, stout rho 0.125 x 1, antiperiodic t), unpreconditioned clover action,
+QOP_CLOVER_MULTIGRID_INVERTER at the HMC's MD tolerance (Residual 1e-11). The multigrid settings below are
+those of hmc_baseg_mds12_qopmg_s300_cpu.ini.xml (the base set), with Verbose 1 for the setup split and
+ExternalSubspace false (the solver builds its own subspace once and keeps it for the 6 solves).
+Layout: 6 lq3 nodes x 64 ranks x 1 thread, -geom 2 4 4 12 (local 24 12 12 8), as job 1366165.
+</annotation>
+<Param>
+  <InlineMeasurements>
+
+    <elem>
+      <Name>MAKE_SOURCE</Name>
+      <Frequency>1</Frequency>
+      <Param>
+        <version>6</version>
+        <Source>
+          <version>2</version>
+          <SourceType>POINT_SOURCE</SourceType>
+          <j_decay>3</j_decay>
+          <t_srce>0 0 0 0</t_srce>
+          <Displacement>
+            <version>1</version>
+            <DisplacementType>NONE</DisplacementType>
+          </Displacement>
+        </Source>
+      </Param>
+      <NamedObject>
+        <gauge_id>default_gauge_field</gauge_id>
+        <source_id>pt_source_0</source_id>
+      </NamedObject>
+    </elem>
+
+    <elem>
+      <Name>PROPAGATOR</Name>
+      <Frequency>1</Frequency>
+      <Param>
+        <version>10</version>
+        <quarkSpinType>UPPER</quarkSpinType>
+        <obsvP>false</obsvP>
+        <numRetries>1</numRetries>
+        <FermionAction>
+          <FermAct>UNPRECONDITIONED_CLOVER</FermAct>
+          <Mass>-0.2416</Mass>
+          <clovCoeff>1.20536588031793</clovCoeff>
+          <AnisoParam>
+            <anisoP>false</anisoP>
+          </AnisoParam>
+          <FermState>
+            <Name>STOUT_FERM_STATE</Name>
+            <rho>0.125</rho>
+            <n_smear>1</n_smear>
+            <orthog_dir>-1</orthog_dir>
+            <FermionBC>
+              <FermBC>SIMPLE_FERMBC</FermBC>
+              <boundary>1 1 1 -1</boundary>
+            </FermionBC>
+          </FermState>
+        </FermionAction>
+        <InvertParam>
+          <invType>QOP_CLOVER_MULTIGRID_INVERTER</invType>
+          <Mass>-0.2416</Mass>
+          <Clover>1.20536588031793</Clover>
+          <AnisoXi>1.0</AnisoXi>
+          <AnisoNu>1.0</AnisoNu>
+          <Residual>1e-11</Residual>
+          <MaxIter>1000</MaxIter>
+          <RsdToleranceFactor>8.0</RsdToleranceFactor>
+          <TerminateOnFail>true</TerminateOnFail>
+          <NumGCRVecs>20</NumGCRVecs>
+          <Verbose>1</Verbose>
+          <Levels>2</Levels>
+          <Blocking>
+            <elem>3 3 3 4</elem>
+            <elem>2 2 2 2</elem>
+          </Blocking>
+          <NumNullVecs>24 32</NumNullVecs>
+          <NullMaxIter>500 500</NullMaxIter>
+          <NullResidual>0.4 0.4</NullResidual>
+          <NullConvergence>0.5 0.5</NullConvergence>
+          <NumExtraVecs>0 0</NumExtraVecs>
+          <Underrelax>1.0 1.0</Underrelax>
+          <NumPreHits>0 0</NumPreHits>
+          <NumPostHits>8 8</NumPostHits>
+          <CoarseNumGCRVecs>10 8</CoarseNumGCRVecs>
+          <CoarseMaxIter>12 8</CoarseMaxIter>
+          <CoarseResidual>0.1 0.1</CoarseResidual>
+          <ExternalSubspace>false</ExternalSubspace>
+        </InvertParam>
+      </Param>
+      <NamedObject>
+        <gauge_id>default_gauge_field</gauge_id>
+        <source_id>pt_source_0</source_id>
+        <prop_id>prop_qopmg</prop_id>
+      </NamedObject>
+    </elem>
+
+  </InlineMeasurements>
+  <nrow>48 48 48 96</nrow>
+</Param>
+
+<RNG>
+  <Seed>
+    <elem>11</elem>
+    <elem>11</elem>
+    <elem>11</elem>
+    <elem>0</elem>
+  </Seed>
+</RNG>
+
+<Cfg>
+  <cfg_type>SZINQIO</cfg_type>
+  <cfg_file>/lustre2/nplqcd/vayyar/grid_qcd/inputs/cl21_48_96_b6p3_m0p2416_m0p2050-djm-3_cfg_2000.lime</cfg_file>
+</Cfg>
+</chroma>

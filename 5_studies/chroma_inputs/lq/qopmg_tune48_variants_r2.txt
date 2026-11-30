@@ -1,0 +1,14 @@
+# Round 2 of the 48^3 QOP-MG tuning probe (qopmg_tune48.sh, VARIANTS=this file), layout -geom 2 4 4 12
+# (local 24 12 12 8). Round 1 (job 1367008): level-1 blocks 4 4 4 4 (then 3 3 3 2) cut the solve 8.26 ->
+# 4.55 s (16 -> 18-19 iterations) and the setup 362 -> 311 s; 4 post-smoothing hits instead of 8 cut it
+# 11%; a tighter coarse solve and other null-vector counts did not help (16/24 and 32/32 stopped
+# converging, ~950 iterations). Here everything starts from blk4444, the first line and the prop_corr
+# reference, and changes one thing: post-smoothing, the level-2 blocks, or the shape of the level-1 block.
+blk4444	Blocking=4 4 4 4/3 3 3 2
+blk4444_post4	Blocking=4 4 4 4/3 3 3 2|NumPostHits=4 4
+blk4444_post6	Blocking=4 4 4 4/3 3 3 2|NumPostHits=6 6
+blk4444_l2_2332	Blocking=4 4 4 4/2 3 3 2
+blk4444_l2_3331	Blocking=4 4 4 4/3 3 3 1
+blk6444	Blocking=6 4 4 4/2 3 3 2
+blk4664	Blocking=4 6 6 4/3 2 2 2
+blk8444	Blocking=8 4 4 4/3 3 3 2
