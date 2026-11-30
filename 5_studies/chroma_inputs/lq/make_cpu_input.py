@@ -14,7 +14,7 @@ against chroma's own operator, aborting above RsdTarget x RsdToleranceFactor):
                                      operator); CloverParams, RsdTarget, RsdToleranceFactor and
                                      AntiPeriodicT kept; MaxIter 100000 (plain CG at -0.2416 needs
                                      > 20,000 iterations, __docs/_SUM.md exceptional-configs phase 0)
-  MULTI_CG_QUDA_CLOVER_INVERTER   -> MULTI_CG_QPHIX_CLOVER_INVERTER; CloverParams, RsdTarget (one per
+  MULTI_CG_QUDA_CLOVER_INVERTER   -> QPHIX_CLOVER_MULTI_SHIFT_INVERTER; CloverParams, RsdTarget (one per
                                      pole), MaxIter, RsdToleranceFactor and AntiPeriodicT kept;
                                      MaxShifts = number of poles
   QUDA_4D_PREDICTOR (MaxChrono n) -> MINIMAL_RESIDUAL_EXTRAPOLATION_4D_PREDICTOR (MaxChrono n): the same
@@ -78,7 +78,7 @@ def new_invert(m):
     elif inv == 'MULTI_CG_QUDA_CLOVER_INVERTER':
         counts['multi'] += 1
         rsd = tag(body, 'RsdTarget')
-        lines = ['<invType>MULTI_CG_QPHIX_CLOVER_INVERTER</invType>', None,
+        lines = ['<invType>QPHIX_CLOVER_MULTI_SHIFT_INVERTER</invType>', None,
                  '<RsdTarget>%s</RsdTarget>' % rsd,
                  '<MaxIter>%s</MaxIter>' % tag(body, 'MaxIter'),
                  '<MaxShifts>%d</MaxShifts>' % len(rsd.split()),
@@ -132,7 +132,7 @@ def main():
     print('wrote %s from %s' % (dst, src))
     print('  QUDA_MULTIGRID_CLOVER_INVERTER -> QPHIX_CLOVER_INVERTER (CG, MaxIter %d): %d blocks'
           % (MAXITER_CG, counts['mg']))
-    print('  MULTI_CG_QUDA_CLOVER_INVERTER -> MULTI_CG_QPHIX_CLOVER_INVERTER: %d blocks' % counts['multi'])
+    print('  MULTI_CG_QUDA_CLOVER_INVERTER -> QPHIX_CLOVER_MULTI_SHIFT_INVERTER: %d blocks' % counts['multi'])
     print('  QUDA_4D_PREDICTOR -> MINIMAL_RESIDUAL_EXTRAPOLATION_4D_PREDICTOR: %d blocks' % counts['pred'])
     print('  ERASE_QUDA_MULTIGRID_SUBSPACE measurements removed: %d' % counts['erase'])
     print('  outside these blocks the files are identical (checked)')

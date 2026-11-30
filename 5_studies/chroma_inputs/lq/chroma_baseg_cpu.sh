@@ -225,4 +225,7 @@ grep -a -c 'SOLVE FAILED' "$LOG" | sed 's/^/SOLVE FAILED lines: /'
 echo "---- saved configuration / restart files ----"
 ls -l "$RUN_DIR" | grep -E 'lime|restart|\.ini\.xml' || echo "(none)"
 echo "---- failure lines ----"
-grep -a -E 'SOLVE FAILED|ERROR|Error|[Aa]bort|out of memory|[Ss]egmentation|SIGSEGV|[Bb]us error|srun: error' "$LOG" | head -40
+grep -a -E 'SOLVE FAILED|ERROR|Error|[Aa]bort|out of memory|[Ss]egmentation|SIGSEGV|[Bb]us error|srun: error' "$LOG" | head -40 || echo "(none)"
+# The job's exit status is hmc's: with no failure line the grep above exits 1, which under pipefail
+# made a clean run (job 1366165) end FAILED.
+exit "$rc"

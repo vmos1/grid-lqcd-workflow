@@ -33,9 +33,16 @@
 #              build log: "CPM: Adding package CCCL@3.1.4"). Here it is fetched beforehand into src/cccl and
 #              handed to CPM with -DCPM_CCCL_SOURCE (no download in the job). CUDA 12.2's own Thrust is 2.1.1.
 #   phases     chromaform is run three times with the same flags, each run skipping what is installed:
-#                1. llvm         (make -j JOBS_LLVM: LLVM compiles are light, the node has 40 cores)
+#                1. llvm         (make -j JOBS_LLVM: LLVM compiles are light, the node has 40 cores; 39 min
+#                                 at -j40 on lq1wn083, job 1365974)
 #                2. llvm quda    (QMP, QDP-JIT nd3/nd4, QUDA; make -j JOBS: nvcc takes 2-5 GB per process)
 #                3. llvm chroma  (Chroma; CMAKE_EXTRA_FLAGS also carries the inject file below)
+#              Before phase 2 our LLVM must be 18.1.8 and first on PATH (llvm_on_path); after it, qdp-jit must
+#              have been configured against it (the log's "Found LLVM" lines and -DQDP_ENABLE_LLVM18=ON).
+#   tinfo      chromaform builds ncurses (a download) when pkg-config finds no tinfo; lq1 compute nodes have
+#              no tinfo.pc (ncurses-devel), Perlmutter's had one. Nothing links tinfo (LLVM is built with
+#              LLVM_ENABLE_TERMINFO=OFF), so a placeholder tinfo.pc with empty flags steers chromaform onto
+#              Perlmutter's path (phase_env; job 1365974 failed on the ncurses download).
 #              Perlmutter's build also went in two steps: QUDA etc. without the inject file (job 57185716),
 #              then Chroma alone with it (job 57217371). Keeping the inject file out of QUDA's configure keeps
 #              its find_package(CCCL) from defining CCCL::CCCL before QUDA's own CPMAddPackage(CCCL).
@@ -77,8 +84,10 @@
 #
 # Actions:
 #   fetch   login node: clone + pinned checkout (+ submodules), download + unpack the archives; provenance
-#   check   job (or login node, read only): EL8, modules and their paths, cmake >= 3.24, no llvm-config on
-#           PATH, gmp/libxml2/openblas, every source at its pinned commit. Builds nothing.
+#   check   job (or login node, read only): EL8, modules and their paths, cmake >= 3.24, no foreign
+#           llvm-config on PATH (and ours 18.1.8 once installed), gmp/libxml2/openblas, every source at its
+#           pinned commit. In a job also chromaform --download-only for each phase's packages, in the build's
+#           environment with the network fenced: it must want no source that is not staged. Builds nothing.
 #   build   job (COMPUTE NODE ONLY): the three chromaform phases; never overwrites an installed hmc
 #   accept  job or login node: ldd/readelf acceptance of bin/hmc in the run-time environment of the lq2
 #           launcher (env_chroma_lq.sh with CHROMA_STACK=gpu-lq2); appends the result to the install's
@@ -356,6 +365,71 @@ fence_network() {
   unset no_proxy NO_PROXY
 }
 
+# tinfo (job 1365974). chromaform asks `pkg-config --libs tinfo` and, when that fails and qdp is to be built,
+# downloads and builds ncurses 6.2 (chromaform 5f55055 lines 561-576 and 754; its --tinfo=system flag sets
+# ncurses too, line 283, so it does not avoid the download). The answer is used for nothing else: the flags are
+# discarded, LLVM is built with LLVM_ENABLE_TERMINFO=OFF (its LLVMConfig.cmake says so) and no CMake file of
+# qmp, qdp-jit, quda or chroma mentions tinfo. Perlmutter's node had ncurses-devel's tinfo.pc, so its build
+# made no ncurses; lq1 compute nodes lack it (pkg-config finds libxml-2.0 there but not tinfo). So that the
+# build takes Perlmutter's path with no download, a node without tinfo.pc gets the placeholder below on
+# PKG_CONFIG_PATH (empty Libs and Cflags: nothing reaches a compile or link line).
+TINFO_STUB_DIR=${STAGE}/pkgconfig-tinfo-placeholder
+write_tinfo_stub() {
+  mkdir -p "${TINFO_STUB_DIR}"
+  cat > "${TINFO_STUB_DIR}/tinfo.pc" << 'EOF'
+# Placeholder written by grid-lqcd-workflow/1_build_chroma/lq/build_chroma_gpu.sh for chromaform's tinfo
+# detection only (see the script). Nothing links tinfo: LLVM is built with LLVM_ENABLE_TERMINFO=OFF.
+Name: tinfo
+Description: placeholder for chromaform's detection on nodes without ncurses-devel; links nothing
+Version: 6.1
+Libs:
+Cflags:
+EOF
+}
+
+# The environment of every chromaform run (and of check's dry run): chromaform appends its own flags to these
+# (-march=znver3 -fopenmp -O3, -std=..., libxml2, gmp). Sets TINFO_NOTE.
+phase_env() {
+  unset CFLAGS CXXFLAGS
+  export LDFLAGS="-L${OPENBLAS}/lib -Wl,-rpath,${OPENBLAS}/lib"
+  export LIBS="-lopenblas"
+  export MAKEFLAGS=-k
+  if pkg-config --exists tinfo 2>/dev/null; then
+    TINFO_NOTE="the node's own tinfo.pc ($(pkg-config --variable=pcfiledir tinfo 2>/dev/null)): no ncurses"
+  else
+    write_tinfo_stub
+    export PKG_CONFIG_PATH=${TINFO_STUB_DIR}${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}
+    TINFO_NOTE="no tinfo.pc on $(hostname) (libtinfo.so $([[ -e /usr/lib64/libtinfo.so ]] && echo present || echo absent)): placeholder ${TINFO_STUB_DIR}/tinfo.pc, no ncurses"
+  fi
+}
+
+# Our LLVM first on PATH. chromaform reads `llvm-config --version` twice: in its download stage (line 971,
+# choosing qdp-jit over qdp-jit-prev-llvm17) and before configuring qdp-jit (line 1966, -DQDP_ENABLE_LLVM18).
+# The second already sees our LLVM because the `llvm` package, listed in every phase, puts its bin/ on PATH
+# (line 1586); Perlmutter's build had llvm-config only there too (both its logs: "line 971: llvm-config: command
+# not found"). Putting it on PATH before chromaform starts makes both reads give 18.1.8.
+# Prints a reason and returns 1 when ${PREFIX}/llvm is missing or not LLVM_WANT.
+LLVM_WANT=18.1.8
+llvm_on_path() {
+  local cfg=${PREFIX}/llvm/bin/llvm-config v
+  [[ -x "${cfg}" ]] || { printf '%s missing (phase 1 not done)' "${cfg}"; return 1; }
+  v=$("${cfg}" --version 2>&1) || { printf '%s --version failed: %s' "${cfg}" "${v}"; return 1; }
+  [[ "${v}" == "${LLVM_WANT}" ]] || { printf '%s is LLVM %s, want %s' "${cfg}" "${v}" "${LLVM_WANT}"; return 1; }
+  [[ ":${PATH}:" == *":${PREFIX}/llvm/bin:"* ]] || export PATH=${PREFIX}/llvm/bin:${PATH}
+  [[ "$(command -v llvm-config)" == "${cfg}" ]] || { printf 'llvm-config on PATH is %s, not %s' "$(command -v llvm-config)" "${cfg}"; return 1; }
+  printf '%s %s, first on PATH' "${cfg}" "${v}"
+}
+
+# chromaform_cmd PKG...: the chromaform command line of a phase, in CF_CMD.
+chromaform_cmd() {
+  CF_CMD=(
+    "${SRC}/chromaform/chromaform" --mg --cuda --zen3 --std=c++20
+    --cmake=system --thrust=system --blas=openblas-system --libxml2=system
+    --source-dir="${SRC}" --build-dir="${BUILD}" --install-dir="${PREFIX}"
+    "$@" CC="${MPICC}" CXX="${MPICXX}" SM=sm_80
+  )
+}
+
 check() {
   local bad=0 v t pkg os
   ok()   { printf '  ok    %-16s %s\n' "$1" "$2"; }
@@ -388,12 +462,15 @@ check() {
   else
     fail cmake "none on PATH (module cmake/3.27.2)"
   fi
-  # chromaform asks llvm-config for its version when choosing the QDP-JIT flavour: an LLVM 14-16 on PATH
-  # would select the old qdp-jit (qdp-jit-prev-llvm17) and a download.
+  # chromaform asks llvm-config for its version when choosing the QDP-JIT flavour and its LLVM flag: a
+  # foreign LLVM on PATH (14-16 would select qdp-jit-prev-llvm17 and a download) must not be there, and once
+  # phase 1 has installed ours it must be 18.1.8 and first on PATH (llvm_on_path).
   if command -v llvm-config >/dev/null 2>&1; then
-    fail llvm-config "$(command -v llvm-config) $(llvm-config --version) on PATH: chromaform would pick it up"
+    fail llvm-config "$(command -v llvm-config) ($(llvm-config --version 2>&1)) on PATH before ours: chromaform would read it"
+  elif [[ -e "${PREFIX}/llvm" ]]; then
+    if v=$(llvm_on_path); then ok llvm-config "${v} (phases 2-3)"; else fail llvm-config "${v}"; fi
   else
-    ok llvm-config "none on PATH (chromaform builds LLVM 18.1.8)"
+    ok llvm-config "none on PATH; phase 1 builds LLVM ${LLVM_WANT}"
   fi
   [[ -f "${CUDADIR}/nvvm/libdevice/libdevice.10.bc" ]] && ok libdevice "${CUDADIR}/nvvm/libdevice/libdevice.10.bc" ||
     fail libdevice "none under CUDADIR=${CUDADIR}"
@@ -426,6 +503,40 @@ check() {
     printf '  note  %-16s %s\n' install "${BIN_DIR}/hmc exists (build would refuse; accept can run)"
   else
     ok install "${PREFIX} (no hmc yet)"
+  fi
+  # chromaform's own decisions on this node, before anything is built (job 1365974 passed the checks above
+  # and then failed in phase 2 on an ncurses download): chromaform --download-only with each phase's
+  # packages, in the build's environment with the network fenced. It detects GMP, libxml2, tinfo, BLAS and
+  # llvm-config exactly as the build will, resolves the dependencies and exits before building; any source
+  # it wants that is not staged in src/ shows as a "Downloading" line and a failed exit. Compute node only:
+  # nothing from the fetched trees runs on the login node.
+  if [[ -n "${SLURM_JOB_ID:-}" ]]; then
+    local pkgs log rc dl
+    fence_network
+    phase_env
+    ok tinfo "${TINFO_NOTE}"
+    [[ -e "${PREFIX}/llvm" ]] && { llvm_on_path > /dev/null || true; }
+    mkdir -p "${LOGS}"
+    for pkgs in "llvm" "llvm quda" "llvm chroma"; do
+      log=${LOGS}/check-dryrun-${pkgs// /-}-${SLURM_JOB_ID}.log
+      # shellcheck disable=SC2086
+      chromaform_cmd --download-only ${pkgs}
+      set +e
+      ( cd "${STAGE}" && "${CF_CMD[@]}" ) > "${log}" 2>&1
+      rc=$?
+      set -e
+      dl=$(grep -a -o -E '^#> Downloading [A-Za-z0-9_.-]+' "${log}" | awk '{print $3}' | xargs || true)
+      if (( rc == 0 )) && [[ -z "${dl}" ]]; then
+        ok "dry run: ${pkgs}" "all sources staged; $(grep -a -o -E '^#> Using (BLAS|GMP|libxml2|llvm|thrust): [a-z0-9-]+' "${log}" |
+          sed 's/^#> Using //' | xargs || true)"
+      else
+        fail "dry run: ${pkgs}" "exit ${rc}; would download: ${dl:-?} (${log})"
+      fi
+    done
+    grep -a -h -E '^#> Using (CFLAGS|CXXFLAGS|LDFLAGS|LIBS)=' "${LOGS}/check-dryrun-llvm-chroma-${SLURM_JOB_ID}.log" |
+      sed 's/^#> /  dry run: /' || true
+  else
+    printf '  note  %-16s %s\n' "dry run" "skipped on the login node (chromaform runs only in the job)"
   fi
   (( bad == 0 )) || die "preflight failed; nothing was built"
   printf -- '---- preflight passed\n'
@@ -478,16 +589,13 @@ run_phase() {
   local name=$1 jn=$2 extra=$3 log rc
   shift 3
   log=${LOGS}/${name}-${SLURM_JOB_ID}.log
-  local cmd=(
-    "${SRC}/chromaform/chromaform" --mg --cuda --zen3 --std=c++20
-    --cmake=system --thrust=system --blas=openblas-system --libxml2=system
-    --source-dir="${SRC}" --build-dir="${BUILD}" --install-dir="${PREFIX}"
-    "$@" CC="${MPICC}" CXX="${MPICXX}" SM=sm_80
-  )
+  chromaform_cmd "$@"
+  local cmd=("${CF_CMD[@]}")
   {
     printf 'phase:      %s  %s on %s, job %s, MAKE_JN=%s\n' "${name}" "$(now)" "$(hostname)" "${SLURM_JOB_ID}" "${jn}"
     printf '  %s\n' "${cmd[*]@Q}"
     printf '  CMAKE_EXTRA_FLAGS=%s\n  LDFLAGS=%s\n  LIBS=%s\n  log: %s\n' "${extra}" "${LDFLAGS}" "${LIBS}" "${log}"
+    printf '  llvm-config on PATH: %s\n  tinfo: %s\n' "$(command -v llvm-config || echo none)" "${TINFO_NOTE}"
   } >> "${PROVENANCE}"
   printf -- '---- phase %s (%s): %s\n' "${name}" "$(now)" "${cmd[*]}"
   set +e
@@ -495,8 +603,9 @@ run_phase() {
   rc=${PIPESTATUS[0]}
   set -e
   # chromaform's resolved settings (compilers, flags, BLAS, CUDADIR), as it printed them.
-  # Plus the inject file's verdicts, QUDA's version line and CPM's CCCL line, where this phase printed them.
-  grep -a -E '^#> Using (CUDADIR|cmake|llvm|thrust|BLAS|GMP|libxml2|CC|CFLAGS|CXX|CXXFLAGS|LDFLAGS|LIBS)[:=]|^-- inject:|^-- QUDA 1\.|^-- CPM: Adding package|^-- Found CCCL' \
+  # Plus the inject file's verdicts, the LLVM qdp-jit configured against, QUDA's version line and CPM's CCCL
+  # line, where this phase printed them.
+  grep -a -E '^#> Using (CUDADIR|cmake|llvm|thrust|BLAS|GMP|libxml2|CC|CFLAGS|CXX|CXXFLAGS|LDFLAGS|LIBS)[:=]|^#> Downloading|^-- inject:|^-- Found LLVM |^-- Using LLVMConfig|^-- QDPXX: Found compatible LLVM|^-- QUDA 1\.|^-- CPM: Adding package|^-- Found CCCL' \
     "${log}" | sed 's/^/  /' >> "${PROVENANCE}" || true
   printf '  phase %s: exit %s at %s\n' "${name}" "${rc}" "$(now)" >> "${PROVENANCE}"
   (( rc == 0 )) || die "chromaform phase ${name} failed (exit ${rc}); log ${log}. A re-run resumes: installed packages are skipped"
@@ -526,16 +635,27 @@ build() {
     printf '  inject:   %s  sha256=%s\n' "${INJECT}" "$(sha256sum "${INJECT}" | cut -d' ' -f1)"
   } >> "${PROVENANCE}"
 
-  # chromaform appends its own flags to these (-march=znver3 -fopenmp -O3, -std=..., libxml2, gmp).
-  unset CFLAGS CXXFLAGS
-  export LDFLAGS="-L${OPENBLAS}/lib -Wl,-rpath,${OPENBLAS}/lib"
-  export LIBS="-lopenblas"
-  export MAKEFLAGS=-k
+  phase_env
   local base_extra="-DCPM_CCCL_SOURCE=${SRC}/cccl"
   local chroma_extra="${base_extra} -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=${INJECT} -DCCCL_DIR=${SRC}/cccl/lib/cmake/cccl"
+  local llvm_note log2 bad_llvm
 
   run_phase 1-llvm "${JOBS_LLVM}" "${base_extra}" llvm
+  # LLVM 18.1.8 installed and first on PATH before anything reads llvm-config (llvm_on_path).
+  llvm_note=$(llvm_on_path) || die "after phase 1: ${llvm_note}"
+  llvm_on_path > /dev/null
+  printf '  llvm:     %s\n' "${llvm_note}" >> "${PROVENANCE}"
   run_phase 2-quda "${JOBS}" "${base_extra}" llvm quda
+  # qdp-jit must have been configured against our LLVM (when this job configured it): every "Found LLVM" is
+  # 18.1.8 from ${PREFIX}/llvm, and the cmake line carries -DQDP_ENABLE_LLVM18=ON.
+  log2=${LOGS}/2-quda-${SLURM_JOB_ID}.log
+  if grep -a -q -- '-DQDP_ENABLE_BACKEND=CUDA' "${log2}"; then
+    bad_llvm=$(grep -a -E '^-- Found LLVM |^-- Using LLVMConfig.cmake in ' "${log2}" |
+      grep -v -E "Found LLVM ${LLVM_WANT//./\\.}\$|Using LLVMConfig.cmake in ${PREFIX}/llvm/lib/cmake/llvm\$" || true)
+    [[ -z "${bad_llvm}" ]] || die "qdp-jit was configured against another LLVM: ${bad_llvm}"
+    grep -a -q -- '-DQDP_ENABLE_LLVM18=ON' "${log2}" || die "qdp-jit's cmake line lacks -DQDP_ENABLE_LLVM18=ON (${log2})"
+    printf '  qdp-jit:  configured against LLVM %s in %s/llvm (-DQDP_ENABLE_LLVM18=ON)\n' "${LLVM_WANT}" "${PREFIX}" >> "${PROVENANCE}"
+  fi
   run_phase 3-chroma "${JOBS}" "${chroma_extra}" llvm chroma
 
   [[ -x "${BIN_DIR}/hmc" && -x "${BIN_DIR}/chroma" ]] || die "chromaform finished but ${BIN_DIR}/hmc or chroma is missing"

@@ -151,7 +151,7 @@
               </IPFECoeffs>
             </RationalApprox>
             <InvertParam>
-              <invType>MULTI_CG_QPHIX_CLOVER_INVERTER</invType>
+              <invType>QPHIX_CLOVER_MULTI_SHIFT_INVERTER</invType>
               <CloverParams>
                 <Mass>-0.2050</Mass>
                 <clovCoeff>1.20536588031793</clovCoeff>
@@ -193,7 +193,7 @@
               </IPFECoeffs>
             </RationalApprox>
             <InvertParam>
-              <invType>MULTI_CG_QPHIX_CLOVER_INVERTER</invType>
+              <invType>QPHIX_CLOVER_MULTI_SHIFT_INVERTER</invType>
               <CloverParams>
                 <Mass>-0.2050</Mass>
                 <clovCoeff>1.20536588031793</clovCoeff>

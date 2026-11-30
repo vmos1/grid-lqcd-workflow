@@ -18,7 +18,9 @@
 #                    the binary (chromaform packs it at build time); $CHROMA_INSTALL/llvm/lib comes
 #                    first on LD_LIBRARY_PATH as for the group build.
 #   Keep group the default until gpu-lq2 has passed the 48^3 validation (same deltaH as Perlmutter's
-#   2001 to solver tolerance, seconds_for_trajectory within 5% of 1,652 s).
+#   2001 to solver tolerance, seconds_for_trajectory within 5% of 1,652 s). Status 2026-11-25: gpu-lq2
+#   with GPUDirect (default below) gives 1,725 s (+4.4%) and deltaH 0.1769794 vs 0.1769735 (job 1366166);
+#   switching the default stack is the user's call.
 #
 # The group binary. /lustre2/nplqcd/chroma/install_oct_2025 (group space, read only), reached in our
 # layout through the link installs/external/chroma. Built 2025-10-07 by the group with
@@ -115,9 +117,15 @@ export QUDA_ENABLE_MANAGED_MEMORY=1
 export CUDA_CACHE_PATH=$CHROMA_LQ_ROOT/builds/.cuda_cache
 
 # Inter-node transport (see the header). gpu-lq2: UCX, no openib, nothing to set.
+# gpu-lq2 also turns on QUDA's GPUDirect RDMA (QUDA_ENABLE_GDR=1: the HCA reads and writes GPU memory,
+# no staging through host memory; gdrcopy and ucx_cuda come with machines/lq.sh's gpu stack). 48^3
+# baseline trajectory 2001 with a warm tune cache: 2,147 s without it (job 1365975), 1,725 s with it
+# (job 1366166; Perlmutter 1,652 s, +4.4%), multi-shift CG 12.5 -> 22.0 TFLOPS, same accept/reject.
+# QUDA_ENABLE_GDR=0 in the caller's environment turns it off; the LAUNCH line records the value.
 if [ "$CHROMA_STACK" = gpu-lq2 ]; then
     export CHROMA_IBV=na
     unset RDMAV_DRIVERS
+    export QUDA_ENABLE_GDR=${QUDA_ENABLE_GDR:-1}
 else
     export CHROMA_IBV=${CHROMA_IBV:-system}
     case $CHROMA_IBV in

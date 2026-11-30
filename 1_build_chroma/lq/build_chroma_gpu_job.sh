@@ -21,9 +21,11 @@
 # A re-run after a failure or a time-out resumes: chromaform skips every package already installed, but
 # rebuilds the interrupted package from scratch (it empties its build folder first).
 # 40 cores, 190 GB: LLVM at make -j40, the rest at -j24 (nvcc takes 2-5 GB per process).
-# Expected (estimates, no lq timing on record): LLVM ~0.5 h, QMP + QDP-JIT ~0.3 h, QUDA ~1-2 h, Chroma
-# ~1 h. The 8 h limit is about twice that: lq1 has idle nodes, so a long limit does not delay the start,
-# and a time-out inside QUDA or Chroma would cost that whole package again.
+# Times: LLVM 39 min at -j40 (job 1365974, lq1wn083; installed, a re-run skips it); estimates for the rest:
+# QMP + QDP-JIT ~0.3 h, QUDA ~1-2 h, Chroma ~1 h. The 8 h limit is about twice the total: lq1 has idle
+# nodes, so a long limit does not delay the start, and a time-out inside QUDA or Chroma would cost that
+# whole package again. Job 1365974 stopped in phase 2 on chromaform's ncurses download (tinfo; fixed, and
+# check now runs chromaform --download-only per phase on the node, so such a miss stops the job at once).
 set -euo pipefail
 ROOT=/lustre2/nplqcd/vayyar/grid_qcd
 SCRIPT=${ROOT}/grid-lqcd-workflow/1_build_chroma/lq/build_chroma_gpu.sh

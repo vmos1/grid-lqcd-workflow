@@ -95,6 +95,9 @@
 #   Every srun step is named after its case; RUN_DIR/maxrss.txt gets, per case, sacct's MaxRSS (largest
 #   task) and a 10 s ps sample of the ranks' RSS (RUN_DIR/<case>.rss.txt), with the largest rank's peak
 #   in the first and second half of the run: a per-solve leak shows as a larger second half.
+#   probe    lq3 job (COMPUTE NODE ONLY): QOP-MG speed against the rank x thread layout on one node, the
+#            QOP-MG propagator of qopmg_validate_prop16 at each PROBE_LAYOUTS entry (see probe_qopmg):
+#              STEPS=probe sbatch --time=02:00:00 --export=ALL build_qopmg_job.sh
 #   info     print paths
 # Job wrapper: build_qopmg_job.sh beside this file.
 set -euo pipefail
@@ -666,7 +669,9 @@ validate_prop16() {
 # hmc16: the input agent's paired HMC check, each run in its own directory (both save to the same prefix).
 validate_hmc16() {
   local q=hmc16_qopmg c=hmc16_qphixcg rc1=0 rc2=0 rss1 rss2 n1 n2 er cmp_md cmp_pl
-  mkdir -p "${RUN_DIR}/${q}" "${RUN_DIR}/${c}"
+  # plaquette/: the inputs' PLAQUETTE measurement writes ./plaquette/thin_plaquette_dat.xml.<update>;
+  # hmc aborts after the first trajectory without it (job 1365972), as the launchers know (mkdir there).
+  mkdir -p "${RUN_DIR}/${q}/plaquette" "${RUN_DIR}/${c}/plaquette"
   cp "${INPUTS}/qopmg_validate_hmc16_qopmg.ini.xml" "${RUN_DIR}/${q}/"
   cp "${INPUTS}/qopmg_validate_hmc16_qphixcg.ini.xml" "${RUN_DIR}/${c}/"
   run_exe "${q}" "${BIN_DIR}/hmc" 4 16 qopmg_validate_hmc16_qopmg.ini.xml "1 1 1 4" 5400 "${RUN_DIR}/${q}" || rc1=$?
@@ -718,6 +723,90 @@ validate_qopmg() {
   (( FAILED == 0 )) || die "a validation check failed (results in ${RUN_DIR}/RESULTS.txt)"
 }
 
+# ---- probe: QOP-MG speed against the rank x thread layout -------------------------------------------
+# Job 1365358: the same 16^3x32 propagator solve took 11.3 s on 2 ranks x 32 threads and 2.9 s on 4 x 16;
+# QDP/C and QOPQDP were written for one rank per core. The probe runs the QOP-MG half of
+# qopmg_validate_prop16.ini.xml (16^3x48 cfg_11100, 12 point-source solves at -0.2450, blocking 4 4 4 3 /
+# 2 2 2 2; the QPhiX reference solve is removed) on one node at each layout of PROBE_LAYOUTS, given as
+# RANKSxTHREADS@GEOM with the geometry dot-separated. Default: 4x16@1.1.1.4 8x8@1.1.2.4 16x4@1.2.2.4
+# 32x2@2.2.2.4 64x1@2.2.2.8 (the last two leave 1-2 coarse sites per rank on level 2: may fail, recorded).
+# Per layout: exit code, multigrid setup time, first and mean later solve time, iterations, the largest
+# relative residual (chroma's operator) and the prop_corr difference from the first layout that ran.
+# A layout that fails does not stop the others. Results: RUN_DIR/RESULTS.txt and PROBE.tsv.
+PROBE_LAYOUTS_DEFAULT="4x16@1.1.1.4 8x8@1.1.2.4 16x4@1.2.2.4 32x2@2.2.2.4 64x1@2.2.2.8"
+
+probe_input() {
+  # $1 source input, $2 output: the input without the PROPAGATOR measurement that uses QPHIX_CLOVER_INVERTER.
+  python3 -I -c '
+import sys, xml.etree.ElementTree as ET
+tree = ET.parse(sys.argv[1])
+im = tree.getroot().find("Param/InlineMeasurements")
+drop = [e for e in im.findall("elem") if e.findtext("Param/InvertParam/invType", "").strip() == "QPHIX_CLOVER_INVERTER"]
+if len(drop) != 1:
+    sys.exit("expected one QPhiX PROPAGATOR measurement, found %d" % len(drop))
+im.remove(drop[0])
+if len(im.findall("elem/Param/InvertParam/invType")) != 1:
+    sys.exit("expected one remaining propagator (QOP-MG)")
+tree.write(sys.argv[2])
+' "$1" "$2"
+}
+
+probe_qopmg() {
+  require_allocation
+  load_env
+  [[ -x "${BIN_DIR}/chroma" ]] || die "no chroma in ${BIN_DIR}: run build first"
+  [[ -f "${CFG16}" ]] || die "missing ${CFG16}"
+  RUN_DIR=${ROOT}/runs/$(date +%Y_%m_%d)_chroma_cpu_lq3_qopmg_probe_${SLURM_JOB_ID}
+  start_results
+  local pin=qopmg_probe_prop16.ini.xml spec ranks threads geom name rc log setup first later iters rsd total corr line ref="" ok=0
+  probe_input "${INPUTS}/qopmg_validate_prop16.ini.xml" "${RUN_DIR}/${pin}" || die "probe input: see the message above"
+  add_result "input ${pin}: ${INPUTS}/qopmg_validate_prop16.ini.xml without its QPhiX propagator; node $(hostname), $(nproc) cpus"
+  printf 'layout\tranks\tthreads\tgeom\trc\tsetup_s\tfirst_solve_s\tmean_later_solve_s\titers\tmax_rel_rsd\tprop_total_s\tprop_corr_rel_diff\n' \
+    > "${RUN_DIR}/PROBE.tsv"
+  for spec in ${PROBE_LAYOUTS:-${PROBE_LAYOUTS_DEFAULT}}; do
+    ranks=${spec%%x*}
+    threads=${spec#*x}; threads=${threads%%@*}
+    geom=${spec#*@}; geom=${geom//./ }
+    name=probe_${ranks}x${threads}
+    rc=0
+    run_exe "${name}" "${BIN_DIR}/chroma" "${ranks}" "${threads}" "${pin}" "${geom}" 1200 || rc=$?
+    log=${RUN_DIR}/${name}.log
+    setup=$(grep -a 'multigrid structure setup time' "${log}" | awk '{ s += $(NF-1) } END { printf "%.1f", s }') || true
+    first=$(grep -a 'QOPMG_LINOP_SOLVER:' "${log}" | head -n 1 | sed -n 's/.* time: *\([0-9.]*\).*/\1/p') || true
+    later=$(grep -a 'QOPMG_LINOP_SOLVER:' "${log}" | tail -n +2 | sed -n 's/.* time: *\([0-9.]*\).*/\1/p' |
+      awk '{ s += $1; n++ } END { if (n) printf "%.2f", s / n }') || true
+    iters=$(grep -a 'QOPMG_LINOP_SOLVER:' "${log}" | sed -n 's/.*iterations: *\([0-9]*\).*/\1/p' | sort -n | uniq | tr '\n' ',' | sed 's/,$//') || true
+    rsd=$(grep -a 'QOPMG_LINOP_SOLVER:' "${log}" | sed -n 's/.*Relative Rsd: *\([^ ]*\).*/\1/p' |
+      awk '{ n++; if ($1 + 0 > m) m = $1 + 0 } END { if (n) printf "%.2e (%d solves)", m, n }') || true
+    total=$(grep -a -m1 'PROPAGATOR: total time' "${log}" | sed -n 's/.*= *\([0-9.]*\).*/\1/p') || true
+    corr=$(tr '\n' ' ' < "${RUN_DIR}/${name}.out.xml" 2>/dev/null | grep -o '<prop_corr>[^<]*</prop_corr>' | head -n 1 | sed 's/<[^>]*>//g') || true
+    if (( rc == 0 )) && grep -q 'CHROMA: ran successfully' "${log}" && [[ -n "${corr}" ]]; then
+      ok=$(( ok + 1 ))
+      if [[ -z "${ref}" ]]; then
+        ref=${corr}; corr="reference"
+      else
+        corr=$(awk -v a="${ref}" -v b="${corr}" 'BEGIN { n = split(a, x, " "); m = split(b, y, " ")
+          if (n != m || n == 0) { print "BAD (" n "/" m " entries)"; exit }
+          for (i = 1; i <= n; i++) { d = x[i] - y[i]; if (d < 0) d = -d; s = x[i]; if (s < 0) s = -s; r = (s > 0) ? d / s : d; if (r > w) w = r }
+          printf "%.2e", w }')
+      fi
+      add_result "${name}: ok   -geom ${geom}: setup ${setup} s, solves first ${first} s / later mean ${later} s, iterations ${iters}, max rel rsd ${rsd}, propagator ${total} s, prop_corr vs reference ${corr}"
+    else
+      add_result "${name}: FAIL rc=${rc} -geom ${geom}; see ${log}"
+      while IFS= read -r line; do add_result "    ${line}"; done < <(
+        grep -a -v -E 'UCX  WARN|^\[lq3' "${log}" | grep -a -i -E 'error|abort|assert|fault|killed|timeout' | head -n 5 || true)
+      corr=n/a
+    fi
+    add_result "    rss: ${RSS_NOTE}"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${spec}" "${ranks}" "${threads}" "${geom}" "${rc}" \
+      "${setup:-}" "${first:-}" "${later:-}" "${iters:-}" "${rsd:-}" "${total:-}" "${corr}" >> "${RUN_DIR}/PROBE.tsv"
+  done
+  printf -- '---- QOP-MG layout probe (%s)\n' "${RUN_DIR}"
+  printf '  %s\n' "${RESULTS[@]}"
+  column -t -s $'\t' "${RUN_DIR}/PROBE.tsv" || cat "${RUN_DIR}/PROBE.tsv"
+  (( ok > 0 )) || die "no layout ran (results in ${RUN_DIR}/RESULTS.txt)"
+}
+
 print_paths
 case "${ACTION}" in
   fetch)    fetch ;;
@@ -725,6 +814,7 @@ case "${ACTION}" in
   build)    build ;;
   test)     test_qopmg ;;
   validate) validate_qopmg ;;
+  probe)    probe_qopmg ;;
   info)     ;;
-  *) printf 'usage: %s {fetch|check|build|test|validate|info}\n' "$0" >&2; exit 2 ;;
+  *) printf 'usage: %s {fetch|check|build|test|validate|probe|info}\n' "$0" >&2; exit 2 ;;
 esac

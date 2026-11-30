@@ -43,7 +43,7 @@ BUILD_QOP_MG), the only CPU multigrid chroma accepts as an MdagM (HMC) solver; t
   ERASE_QUDA_MULTIGRID_SUBSPACE   -> ERASE_MG_SUBSPACE for every QOP SubspaceId (same Frequency): QOP builds its
                                      coarse operators once at setup and never re-coarsens when the links change
                                      (QUDA does), so every space is rebuilt at least once per trajectory.
-  MULTI_CG_QUDA_CLOVER_INVERTER   -> MULTI_CG_QPHIX_CLOVER_INVERTER, exactly as make_cpu_input.py.
+  MULTI_CG_QUDA_CLOVER_INVERTER   -> QPHIX_CLOVER_MULTI_SHIFT_INVERTER, exactly as make_cpu_input.py.
   --cg-mass M                     -> the QUDA MG blocks at Mass M become QPhiX CG blocks exactly as
                                      make_cpu_input.py (MaxIter 100000), e.g. heavy rungs if CG wins there.
 
@@ -138,7 +138,7 @@ def qphix_block(ind, body, inv):
                  '<Verbose>false</Verbose>']
     else:
         rsd = tag(body, 'RsdTarget')
-        lines = ['<invType>MULTI_CG_QPHIX_CLOVER_INVERTER</invType>', None,
+        lines = ['<invType>QPHIX_CLOVER_MULTI_SHIFT_INVERTER</invType>', None,
                  '<RsdTarget>%s</RsdTarget>' % rsd,
                  '<MaxIter>%s</MaxIter>' % tag(body, 'MaxIter'),
                  '<MaxShifts>%d</MaxShifts>' % len(rsd.split()),
@@ -402,7 +402,7 @@ def main():
     print('wrote %s from %s' % (a.dst, a.src))
     print('  QUDA_MULTIGRID_CLOVER_INVERTER -> QOP_CLOVER_MULTIGRID_INVERTER: %d blocks, -> QPhiX CG: %d blocks'
           % (counts['qop'], counts['cg']))
-    print('  MULTI_CG_QUDA_CLOVER_INVERTER -> MULTI_CG_QPHIX_CLOVER_INVERTER: %d blocks' % counts['multi'])
+    print('  MULTI_CG_QUDA_CLOVER_INVERTER -> QPHIX_CLOVER_MULTI_SHIFT_INVERTER: %d blocks' % counts['multi'])
     print('  QUDA_4D_PREDICTOR -> %s on QOP-MG force solves, MRE elsewhere: %d blocks'
           % (PREDICTORS[a.predictor], counts['pred']))
     print('  ERASE_QUDA_MULTIGRID_SUBSPACE -> ERASE_MG_SUBSPACE (Frequency %s): %s' % (freq, ' '.join(sorted(masscrit))))
