@@ -222,6 +222,24 @@ Updated on 2026-11-20 09:22 CST · fnal_lq
   - `codex` is installed.
   - No `gh`: PRs are made through the GitHub web UI.
 
+## Claude Code sessions inside jobs (autotune 2)
+
+Updated on 2026-11-25 17:16 CST · fnal_lq
+
+- **Compute nodes reach only FNAL hosts.** From lq3wn14 (job 1366019, 11-25) `litellm.fnal.gov`
+  answers; the AmSC gateway (`mag.genesis.americansciencecloud.org`), `api.anthropic.com`,
+  `platform.claude.com` and `claude.ai` do not (no answer, HTTP 000). The login node reaches all
+  of them from its public address. So a session in a job has only the FNAL route; AMSC and SELF
+  work on the login node only. lq2 nodes not tested.
+- **The login node's ssh accepts only Kerberos** (`gssapi-keyex`, `gssapi-with-mic`) from the
+  private network, so a job cannot tunnel through it without a ticket.
+- **Start a session in a job with `--permission-mode auto`:** `~/.claude/settings.json` on lq sets
+  no default mode, and a prompt with nobody watching stalls the job.
+- tmux 3.2a and the claude binary run on lq3 nodes. Harness: `__docs/agent/autotune2/lq/`;
+  its preflight writes the reach of every endpoint to `jobs/<id>/reach.txt` and ends the job in
+  seconds (ledger `NOGO`) when the route does not answer. Details:
+  `__docs/2026_11_25_autotune2_lq3_setup.md`.
+
 ## Git branch on lq
 
 Updated on 2026-11-22 12:11 CST · fnal_lq
