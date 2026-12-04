@@ -25,8 +25,12 @@ MANIFEST=$RUN_DIR/manifest.tsv
 TXT=$RUN_DIR/summary.txt
 CSV=$RUN_DIR/summary.csv
 [ -w "$RUN_DIR" ] || { TXT=/dev/null; CSV=/dev/null; echo "(read-only $RUN_DIR: printing only)" >&2; }
+# Which program ran (labels only; the parsing is the same): the Wilson one if any run log names it
+# (qphix_clov_bench_lq3_job.sh PROGRAM=wilson, 2026-12-04).
+WILSON=0
+grep -q -s -F time_dslash_noqdp "$RUN_DIR"/*.log && WILSON=1
 
-awk -v rundir="$RUN_DIR" -v csv="$CSV" '
+awk -v rundir="$RUN_DIR" -v csv="$CSV" -v wilson="$WILSON" '
 function sortn(a, n,    i, j, t) {
   for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j >= 1 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t }
 }
@@ -63,8 +67,13 @@ function emit(cs, g, ng, u, nu, expect,    best, gmed, ubest, umed, st, key, lay
 BEGIN {
   FS = "\t"
   printf "idx,case,prec,soalen,volume,dims_per_node,ranks,threads,dist,geom,local,by,bz,pxy,minct,iters,gflops_node_best,gflops_node_median,usec_per_call_best,n,status,log\n" > csv
-  printf "QPhiX clover benchmarks (tests/time_clov_noqdp), run dir %s\n", rundir
-  printf "GF/node: QPhiX \"GFLOPS total\" on one node. dslash = A^-1 D (1824 flop/cb-site), mmat = A - D A^-1 D (3696 flop/cb-site).\n"
+  if (wilson == 1) {
+    printf "QPhiX Wilson benchmarks (tests/time_dslash_noqdp), run dir %s\n", rundir
+    printf "GF/node: QPhiX \"GFLOPS total\" on one node. dslash = Wilson D (1320 flop/cb-site), mmat = even-odd Wilson M (2712 flop/cb-site).\n"
+  } else {
+    printf "QPhiX clover benchmarks (tests/time_clov_noqdp), run dir %s\n", rundir
+    printf "GF/node: QPhiX \"GFLOPS total\" on one node. dslash = A^-1 D (1824 flop/cb-site), mmat = A - D A^-1 D (3696 flop/cb-site).\n"
+  }
   printf "us/call: one application on one checkerboard (QPhiX \"usec/iteration\"). best = max over repeats.\n\n"
   printf "%-3s %-8s %-4s %-2s %-12s %-10s %-8s %-12s %9s %9s %10s %10s %3s %s\n", \
     "#", "case", "prec", "S", "vol/node", "layout", "geom", "local/rank", "GF best", "GF med", "us best", "us med", "n", "status"

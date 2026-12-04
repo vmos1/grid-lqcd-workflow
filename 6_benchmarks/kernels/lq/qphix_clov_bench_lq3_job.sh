@@ -86,11 +86,23 @@ HERE=$WF/6_benchmarks/kernels/lq
 SELF=$HERE/qphix_clov_bench_lq3_job.sh
 SUMMARY=$HERE/qphix_clov_summary.sh
 
-QPHIX_BUILD_DIR=${QPHIX_BUILD_DIR:-$ROOT/builds/qphix-tests-lq3/build-import}
-BIN=$QPHIX_BUILD_DIR/tests/time_clov_noqdp
-CHECK_BIN=$QPHIX_BUILD_DIR/tests/t_clov_dslash
-OUT_ROOT=${OUT_ROOT:-$ROOT/runs/2026_12_02_kernels_lq3_qphix}
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+# PROGRAM (2026-12-04): clover (default, everything above) or wilson: tests/time_dslash_noqdp,
+# QPhiX's Wilson Dslash D on one checkerboard (1320 flop per checkerboard site) and the even-odd
+# Wilson operator (mmat), same command line and output format; built by qphix_build_lq3_job.sh in
+# its own stage (header there). No correctness checks for wilson (t_dslash is not built).
+PROGRAM=${PROGRAM:-clover}
+case $PROGRAM in
+  clover) P_STAGE=qphix-tests-lq3 P_BIN=time_clov_noqdp P_CHECK=t_clov_dslash FLOP_D=1824
+          P_OUT=2026_12_02_kernels_lq3_qphix ;;
+  wilson) P_STAGE=qphix-tests-lq3-wilson P_BIN=time_dslash_noqdp P_CHECK=t_dslash FLOP_D=1320
+          P_OUT=2026_12_04_kernels_lq3_qphix_wilson ;;
+  *) die "PROGRAM=$PROGRAM: clover or wilson" ;;
+esac
+QPHIX_BUILD_DIR=${QPHIX_BUILD_DIR:-$ROOT/builds/$P_STAGE/build-import}
+BIN=$QPHIX_BUILD_DIR/tests/$P_BIN
+CHECK_BIN=$QPHIX_BUILD_DIR/tests/$P_CHECK
+OUT_ROOT=${OUT_ROOT:-$ROOT/runs/$P_OUT}
 PLAN_SET=${PLAN_SET:-main}
 case $PLAN_SET in
   main)  DEFAULT_PLAN="8x8=1.2.2.2:G16,G24,G32,PROD 64x1=2.4.4.2:PROD 1x64:G16,G24,PROD 16x4@bb:G16,G24,G32,PROD"
@@ -106,6 +118,7 @@ CASES=${CASES:-dslash mmat}
 BY=${BY:-4} BZ=${BZ:-4} PXY=${PXY:-1} PXYZ=${PXYZ:-0} MINCT=${MINCT:-auto}
 TARGET_GFLOP_D=${TARGET_GFLOP_D:-100} TARGET_GFLOP_F=${TARGET_GFLOP_F:-200} MIN_ITERS=${MIN_ITERS:-10}
 RUN_TIMEOUT=${RUN_TIMEOUT:-420} RESERVE_SEC=${RESERVE_SEC:-90} MIN_RUN_SEC=${MIN_RUN_SEC:-45}
+[ "$PROGRAM" = clover ] || DEFAULT_CHECK=0
 CHECK=${CHECK:-$DEFAULT_CHECK} CHECK_TIMEOUT=${CHECK_TIMEOUT:-180}
 CHECKS=${CHECKS:-d:8:8x8=1.2.2.2:16.16.16.16 d:4:16x4@bb=2.2.2.2:16.16.16.16 f:4:16x4@bb=2.2.2.2:16.16.16.16 f:16:1x64:32.16.16.16}
 DRY_RUN=${DRY_RUN:-0}
@@ -211,8 +224,8 @@ pick_soalens() {
 iters_for() {  # prec -> ITERS
   local tg=$TARGET_GFLOP_D
   [ "$1" = f ] && tg=$TARGET_GFLOP_F
-  ITERS=$(awk -v x="${D[0]}" -v y="${D[1]}" -v z="${D[2]}" -v t="${D[3]}" -v tg="$tg" -v mn="$MIN_ITERS" \
-    'BEGIN { f = 1824 * x * y * z * t / 2; n = int(tg * 1e9 / f + 0.5); if (n < mn) n = mn; print n }')
+  ITERS=$(awk -v x="${D[0]}" -v y="${D[1]}" -v z="${D[2]}" -v t="${D[3]}" -v tg="$tg" -v mn="$MIN_ITERS" -v fd="$FLOP_D" \
+    'BEGIN { f = fd * x * y * z * t / 2; n = int(tg * 1e9 / f + 0.5); if (n < mn) n = mn; print n }')
 }
 
 # ---- Expand the plan: one row per run (or SKIP), in priority order ---------------------------------
@@ -283,7 +296,7 @@ print_plan() {
       "${f[7]}x${f[8]}" "${f[9]:--}" "${f[11]}" "${f[12]}" "${f[13]}" "${f[14]}" "${f[15]}" "${f[16]:-}"
   done
 }
-ENV_LINE="ENV QPHIX_BUILD_DIR=$QPHIX_BUILD_DIR PLAN_SET=$PLAN_SET PLAN='$PLAN' PRECS='$PRECS' SOALENS='$SOALENS' CASES='$CASES' BY=$BY BZ=$BZ PXY=$PXY PXYZ=$PXYZ MINCT=$MINCT TARGET_GFLOP_D=$TARGET_GFLOP_D TARGET_GFLOP_F=$TARGET_GFLOP_F MIN_ITERS=$MIN_ITERS RUN_TIMEOUT=$RUN_TIMEOUT RESERVE_SEC=$RESERVE_SEC CHECK=$CHECK CHECKS='$CHECKS'"
+ENV_LINE="ENV PROGRAM=$PROGRAM BIN=$BIN QPHIX_BUILD_DIR=$QPHIX_BUILD_DIR PLAN_SET=$PLAN_SET PLAN='$PLAN' PRECS='$PRECS' SOALENS='$SOALENS' CASES='$CASES' BY=$BY BZ=$BZ PXY=$PXY PXYZ=$PXYZ MINCT=$MINCT TARGET_GFLOP_D=$TARGET_GFLOP_D TARGET_GFLOP_F=$TARGET_GFLOP_F MIN_ITERS=$MIN_ITERS RUN_TIMEOUT=$RUN_TIMEOUT RESERVE_SEC=$RESERVE_SEC CHECK=$CHECK CHECKS='$CHECKS'"
 if [ "$DRY_RUN" = 1 ]; then
   echo "$ENV_LINE"
   print_plan
@@ -347,7 +360,7 @@ DEADLINE=$(( $(date +%s) + LEFT ))
   grep -E '^(MemTotal|MemFree|HugePages_Total)' /proc/meminfo
 } > "$RUN_DIR/node_info.txt" 2>&1
 echo "$ENV_LINE" | tee "$RUN_DIR/env.txt"
-echo "=== QPhiX clover benchmark: job $SLURM_JOB_ID on $(hostname), $(date), ${LEFT}s left, run dir $RUN_DIR"
+echo "=== QPhiX $PROGRAM benchmark ($P_BIN): job $SLURM_JOB_ID on $(hostname), $(date), ${LEFT}s left, run dir $RUN_DIR"
 echo "    bin $BIN sha256=$BIN_SHA libmpi=$LIBMPI ($OMPI_VERSION)"
 echo "    node: $(lscpu | sed -n 's/^Model name: *//p' | head -1); $(lscpu | grep -E '^(Socket\(s\)|NUMA node\(s\))' | tr -s ' ' | tr '\n' ' ')"
 print_plan

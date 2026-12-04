@@ -49,7 +49,15 @@
 # A re-run resumes in the same build tree.
 #
 # Submit:  sbatch grid-lqcd-workflow/6_benchmarks/kernels/lq/qphix_build_lq3_job.sh
-# Other knobs: JOBS (make -j, default 32), OPTIONAL_TARGETS, SMOKE=0, STAGE (under builds/).
+# Other knobs: JOBS (make -j, default 32), OPTIONAL_TARGETS (empty: none), SMOKE=0, STAGE (under builds/),
+#   REQUIRED_TARGET (default time_clov_noqdp; time_dslash_noqdp for the Wilson Dslash, also smoke-run),
+#   EXTRA_CXXFLAGS (default empty; appended to the C++ flags, recorded apart from the production check).
+# Wilson Dslash (2026-12-04): GCC 15 rejects include/qphix/wilson.h (line 82 calls assert without
+#   <cassert>; job 1369871), so build it in its own stage, leaving the clover binary untouched:
+#   sbatch --qos=test --mem=500G --time=00:20:00 --export="ALL,STAGE=$ROOT/builds/qphix-tests-lq3-wilson,
+#     REQUIRED_TARGET=time_dslash_noqdp,OPTIONAL_TARGETS=,EXTRA_CXXFLAGS=-include cassert" <this script>
+#   The kernels still come from the production libqphix_codegen.a (it holds dslash_plus_vec and the
+#   other Wilson kernels).
 # =============================================================================================
 set -euo pipefail
 
@@ -67,8 +75,9 @@ PYTHON=${PYTHON:-$HOME/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/b
 STAGE=${STAGE:-$ROOT/builds/qphix-tests-lq3}
 CODEGEN=${CODEGEN:-import}
 JOBS=${JOBS:-32}
-REQUIRED_TARGET=time_clov_noqdp
-OPTIONAL_TARGETS=${OPTIONAL_TARGETS:-t_clov_dslash time_dslash_noqdp}
+REQUIRED_TARGET=${REQUIRED_TARGET:-time_clov_noqdp}
+OPTIONAL_TARGETS=${OPTIONAL_TARGETS-t_clov_dslash time_dslash_noqdp}
+EXTRA_CXXFLAGS=${EXTRA_CXXFLAGS:-}
 SMOKE=${SMOKE:-1}
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -79,6 +88,7 @@ case $CODEGEN in import|rebuild) ;; *) die "CODEGEN=$CODEGEN: import or rebuild"
 case $STAGE in "$ROOT"/builds/?*) ;; *) die "STAGE=$STAGE must lie under $ROOT/builds" ;; esac
 case $STAGE in "$ROOT"/builds/chroma-cpu-lq3*) die "STAGE=$STAGE is the production Chroma tree; refusing" ;; esac
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer, got '$JOBS'"
+case $REQUIRED_TARGET in time_clov_noqdp|time_dslash_noqdp) ;; *) die "REQUIRED_TARGET=$REQUIRED_TARGET: time_clov_noqdp or time_dslash_noqdp" ;; esac
 
 SRC=$STAGE/src/qphix
 BUILD=$STAGE/build-$CODEGEN
@@ -103,6 +113,8 @@ XML_CFLAGS=$(xml2-config --cflags)
 CXXFLAGS_Q="-O3 -march=znver5 -fopenmp -std=c++14 $XML_CFLAGS"
 CFLAGS_Q="-O3 -march=znver5 -fopenmp -std=gnu17 $XML_CFLAGS"
 LDFLAGS_Q="-O3 -fopenmp -L$OPENBLAS/lib -Wl,-rpath,$OPENBLAS/lib"
+# What cmake gets: the production flags (checked below) plus EXTRA_CXXFLAGS, if any.
+CXXFLAGS_BUILD="$CXXFLAGS_Q${EXTRA_CXXFLAGS:+ $EXTRA_CXXFLAGS}"
 # sed -n 1p, not head -1: head may close the pipe early, and under pipefail the writer's SIGPIPE
 # would end this set -e script.
 CXX_VERSION=$("$MPICXX" --version 2>&1 | sed -n 1p)
@@ -139,7 +151,7 @@ echo "    source $SRC at $SRC_HEAD ($SRC_DIRTY tracked modifications)"
 # ---- 3. Configure ------------------------------------------------------------------------------------
 CMAKE_ARGS=(-S "$SRC" -B "$BUILD" -G "Unix Makefiles"
   -DCMAKE_C_COMPILER="$MPICC" -DCMAKE_CXX_COMPILER="$MPICXX"
-  -DCMAKE_C_FLAGS="$CFLAGS_Q" -DCMAKE_CXX_FLAGS="$CXXFLAGS_Q" -DCMAKE_EXE_LINKER_FLAGS="$LDFLAGS_Q"
+  -DCMAKE_C_FLAGS="$CFLAGS_Q" -DCMAKE_CXX_FLAGS="$CXXFLAGS_BUILD" -DCMAKE_EXE_LINKER_FLAGS="$LDFLAGS_Q"
   -DCMAKE_INSTALL_PREFIX="$PREFIX"
   -DQDPXX_DIR="$QDPXX_DIR" -DQDPXX_CONFIG="$QDPXX_DIR/bin/qdp++-config"
   -Disa=avx512 -Dclover=TRUE -Dtm_clover=TRUE -Dcean=FALSE -Dqdpalloc=FALSE -Dqdpjit=FALSE
@@ -197,7 +209,7 @@ for t in "$REQUIRED_TARGET" $OPTIONAL_TARGETS; do
   case $LIBMPI in "$LQ_CPU_MPI_ROOT"/lib/*) ;; *) die "$b loads libmpi from '$LIBMPI', expected $LQ_CPU_MPI_ROOT/lib" ;; esac
   BIN_LINES+=("binary:     $b  sha256=$(sha256sum "$b" | cut -d' ' -f1)  bytes=$(stat -c %s "$b")")
 done
-COMPILE_FLAGS=$(sed -n 's/^CXX_FLAGS = //p' "$BUILD/tests/CMakeFiles/time_clov_noqdp.dir/flags.make" 2>/dev/null | sed -n 1p || true)
+COMPILE_FLAGS=$(sed -n 's/^CXX_FLAGS = //p' "$BUILD/tests/CMakeFiles/$REQUIRED_TARGET.dir/flags.make" 2>/dev/null | sed -n 1p || true)
 
 # ---- 6. Smoke run: 16^4, 1 rank x 16 threads, double, soalen 8, 20 iterations of the clover Dslash ----
 SMOKE_RESULT="not run (SMOKE=$SMOKE)"
@@ -236,7 +248,8 @@ fi
   echo "            C=$CFLAGS_Q"
   echo "            LD=$LDFLAGS_Q"
   echo "            vs production CMakeCache: $FLAG_CHECK"
-  echo "compile:    time_clov_noqdp CXX_FLAGS = $COMPILE_FLAGS"
+  echo "extra:      EXTRA_CXXFLAGS='$EXTRA_CXXFLAGS' (not in production; appended to CXX)"
+  echo "compile:    $REQUIRED_TARGET CXX_FLAGS = $COMPILE_FLAGS"
   printf 'cmake:      '; printf '%q ' cmake "${CMAKE_ARGS[@]}"; echo
   echo "targets:    $REQUIRED_TARGET=ok$OPT_STATUS"
   printf '%s\n' "${BIN_LINES[@]}"
