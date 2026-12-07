@@ -27,6 +27,12 @@
 #   GRID_EXTRA_ARGS  appended verbatim to the Grid flags (e.g. --dslash-asm), recorded in GRID_FLAGS
 #   DIAG_START_CFG   another ILDG configuration of the ensemble (default cfg_2000)
 #   TIMEOUT_MIN      default 90
+#   FO_SKIP          default empty (nothing skipped). A comma list of strange, gauge, tail: the
+#                    driver's FORCES_SKIP_STRANGE / _GAUGE / _TAIL, for scans that need only the
+#                    light rungs (multigrid settings). Sample 0 of every computed piece is then
+#                    identical to a full run; later samples are paired only with runs that skip
+#                    the same pieces (a skipped strange heatbath leaves its random numbers
+#                    undrawn; the tail's are drawn and discarded). Recorded as FORCES_SKIP.
 #   DEVICE_MEM_MB, GPU_MON_MS  gpu only, as in traj48_lq.sh (cap default 32000, job 1365355)
 #
 # MG geometry check (before anything is launched; job 1364148 died after 12 min on 4 lq3 nodes
@@ -137,6 +143,16 @@ export MDSTEPS=12 INTEGRATOR=ForceGradient GAUGE_INNER_MULT=2 TRAJL=1.0
 export HMC_SEED_OFFSET=$FO_SEED
 export TUNE_CG_TOL_DERIV=1e-11 TUNE_CG_TOL_ACTION=1e-12 TUNE_CG_TOL_STRANGE=1e-9
 export FORCES_ONLY=1 FORCES_SAMPLES=$FO_SAMPLES
+FO_SKIP_TAG=none
+if [ -n "${FO_SKIP:-}" ]; then
+  [[ "$FO_SKIP" =~ ^(strange|gauge|tail)(,(strange|gauge|tail))*$ ]] || die "FO_SKIP must be a comma list of strange, gauge, tail, got '$FO_SKIP'"
+  for s in ${FO_SKIP//,/ }; do
+    v=FORCES_SKIP_${s^^}
+    grep -q -a -F "$v" "$BIN" || die "$BIN has no $v"
+    export "$v=1"
+  done
+  FO_SKIP_TAG=$FO_SKIP
+fi
 
 # ---- 5. Solver routes and production speed-ups -------------------------------------------------
 if [ -z "${HASEN_GRID_MG_RUNGS+x}" ]; then HASEN_GRID_MG_RUNGS=0,1,2; fi
@@ -260,7 +276,7 @@ GRID_SHA=${GRID_SHA:-unknown}
 case "$GRID_HASH_LINE" in *uncommit*) GRID_DIRTY=yes ;; *) GRID_DIRTY=no ;; esac
 printf 'ENV FORCES48_PUREGRID RUN=%s JOBID=%s BIN=%s BIN_SHA256=%s GRID_SHA=%s GRID_DIRTY=%s MODE=FORCES_ONLY FORCES_SAMPLES=%s FORCES_SKIP=%s FO_PROFILE=%s LATT=%s MPI=%s NODES=%s NTASKS=%s IMPORT_CFG=%s SEED=%s LADDER=%s STRANGE_LEVEL=%s STRANGE_INNER_MULT=%s TAIL_LEVEL=%s STRANGE_RUNGS=%s LADDER_PROFILE=%s INTEGRATOR=%s MDSTEPS=%s GAUGE_INNER_MULT=%s LEVEL_LIGHT=%s LEVEL_STRANGE=%s LEVEL_TAIL=%s LEVEL_GAUGE=%s LEVEL_MULT=%s TRAJL=%s MASS_LIGHT=%s MASS_STRANGE=%s CSW=%s BETA=%s U0=%s STOUT_RHO=%s STOUT_NSMEAR=%s RAT=%s/%s/%s TOL_DRV=%s TOL_ACT=%s TOL_STRANGE=%s RAT_DEGREE_MD=%s TOL_STRANGE_MD=%s RAT_BOUNDS_CHECK=%s QUDA_ENV=%s MPICH_IPC=%s MPICH_RDMA=%s MPICH_NIC=%s OMP=%s GRID_MG_RUNGS=%s GRID_MG_HB=%s GRID_MIXED=%s GRID_MIXED_HB=%s GRID_MG_ENV="%s" DEVICE_MEM_MB=%s VERBOSE_MEM=%s GPU_MON_MS=%s GRID_FLAGS="%s" FORCES_STIFFNESS=%s STIFF=%s\n' \
   "$RUN" "$SLURM_JOB_ID" "$(basename "$BIN")" "$BIN_SHA256" "$GRID_SHA" "$GRID_DIRTY" \
-  "$FORCES_SAMPLES" none "$FO_ROUTES" "$LATT" "$G_MPI" "$NODES" "$NTASKS" "$(basename "$IMPORT_CFG")" \
+  "$FORCES_SAMPLES" "$FO_SKIP_TAG" "$FO_ROUTES" "$LATT" "$G_MPI" "$NODES" "$NTASKS" "$(basename "$IMPORT_CFG")" \
   "$HMC_SEED_OFFSET" "$HASEN_LADDER" default default \
   "$HASEN_TAIL_LEVEL" none "$LADDER_PROFILE" "$INTEGRATOR" "$MDSTEPS" "$GAUGE_INNER_MULT" \
   none none none none none "$TRAJL" \
