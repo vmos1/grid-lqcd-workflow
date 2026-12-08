@@ -87,7 +87,7 @@ Updated on 2026-11-30 12:08 CST · fnal_lq
 
 ## Launching on lq3 (CPU)
 
-Updated on 2026-11-24 09:14 CST · fnal_lq
+Updated on 2026-12-08 14:32 CST · fnal_lq
 
 - **MPI:** Grid-CPU's OpenMPI 4.1.8 at `/lustre2/nplqcd/install/openmpi-4.1.8-ucx-gcc15`,
   built against the system UCX 1.21, the only UCX on lq3 with the mlx5 transports
@@ -110,8 +110,14 @@ Updated on 2026-11-24 09:14 CST · fnal_lq
   (`HASEN_GRID_MG_RUNGS=0,1,2,3`, `HASEN_GRID_MIXED_CG_RUNGS` empty). Forces-only A/B (job
   1364668): forces −4% and −13%, forces identical; PF3 on fp64 CG is +9% (worse). On
   trajectories 2011–2012 (job 1364701, 6 nodes) MD fell from 1.77× to ~1.57× Perlmutter's,
-  ~1.6 h per trajectory. Set a variable empty to switch its setting off. Not yet tried:
-  multigrid rebuild cadence (only visible in trajectories).
+  ~1.6 h per trajectory. Set a variable empty to switch its setting off.
+- **Multigrid CPU settings, default in `traj48_m10_cpu_job.sh` and the autotune wrapper since
+  12-08:** `GRID_MG_BLOCK=4.6.6.4 GRID_MG_BLOCK2=2.2.2.3 GRID_MG_SUBSPACE_MAXITER=20` instead of the
+  GPU-tuned GMG3 (4.4.4.4 / 2.3.3.3 / 30). Trajectories 2011–2012 (job 1374756 against 1364701):
+  5,374 / 5,331 s instead of 5,911 / 6,092 (−10.8%), same accepts, dH within 1e-5. Valid for
+  `--mpi 3.2.2.4` and `1.2.2.4`; set all three empty for GMG3. `forces48_m10_cpu_job.sh` (the A/B
+  base) keeps GMG3. Scans and test: `__docs/2026_12_07_lq3_grid_mg_scan.md`. Not yet tried: the
+  rebuild cadence (builds are still ~17% of a trajectory).
 
 ## Chroma on lq2 and lq3
 

@@ -39,6 +39,9 @@
 #                          no mixed-CG rung. On CPUs PF3 is faster on multigrid (forces -13%), so
 #                          Perlmutter's crossover -0.226 does not hold here. Give all four to set
 #                          other routes (e.g. Perlmutter's fo8_base: 0,1,2 / 0,1 / 3 / 2,3).
+#   Multigrid settings: lq3's CPU settings since 2026-12-08, always (not a KEY): GRID_MG_BLOCK=4.6.6.4
+#     GRID_MG_BLOCK2=2.2.2.3 GRID_MG_SUBSPACE_MAXITER=20 (trajectories 10.8% faster than the GPU-tuned
+#     GMG3, same physics; __docs/2026_12_07_lq3_grid_mg_scan.md). Runs before 12-08 used GMG3.
 #
 # Refuses (exit 2, nothing run): not inside a 6-node job; another run active in this job; less
 # time left than the run needs plus 3 min; a bad or not-yet-supported ladder, layout, name or KEY.
@@ -109,6 +112,7 @@ case "$n_routes" in
 esac
 DSLASH_ASM=${DSLASH_ASM:-1}
 [ "$DSLASH_ASM" = 1 ] && GRID_EXTRA_ARGS=--dslash-asm || GRID_EXTRA_ARGS=
+GRID_MG_BLOCK=4.6.6.4 GRID_MG_BLOCK2=2.2.2.3 GRID_MG_SUBSPACE_MAXITER=20   # lq3 CPU settings (header)
 
 # ---- the job: 6 nodes x 8 ranks x 8 cores ----------------------------------------------------
 [ "${SLURM_JOB_NUM_NODES:-0}" = "$NODES_PER_RUN" ] || die "this job has ${SLURM_JOB_NUM_NODES:-?} nodes; lq3 runs need $NODES_PER_RUN (a 1-2 node job is a harness test: no Grid run fits)"
@@ -119,6 +123,7 @@ if [ "${AT2_DRY:-0}" = 1 ]; then
   echo "DRY $mode RUN=at2${CHAIN}_${name} ladder=$ladder layout=$layout n_traj=$n_traj seed=$seed prev=${prev:-none}"
   echo "DRY routes mg=${HASEN_GRID_MG_RUNGS:-none} mg_hb=${HASEN_GRID_MG_HEATBATH_RUNGS:-none} mixed=${HASEN_GRID_MIXED_CG_RUNGS:-none} mixed_hb=${HASEN_GRID_MIXED_CG_HEATBATH_RUNGS:-none} grid_extra='${GRID_EXTRA_ARGS}'"
   echo "DRY layout $NODES_PER_RUN nodes x $(( RANKS / NODES_PER_RUN )) ranks x $CPT cores, --mpi $GEOM, binary $BIN"
+  echo "DRY multigrid block $GRID_MG_BLOCK / $GRID_MG_BLOCK2, subspace maxiter $GRID_MG_SUBSPACE_MAXITER"
   exit 0
 fi
 
@@ -148,6 +153,7 @@ fi
 # ---- launch ------------------------------------------------------------------------------------
 export BIN RUN="at2${CHAIN}_${name}" LQ_TARGET=cpu LQ_MPI_STACK=lq3-ompi418 MPI_GEOM=$GEOM
 export GRID_EXTRA_ARGS TIMEOUT_MIN=$(( LEFT - 3 ))
+export GRID_MG_BLOCK GRID_MG_BLOCK2 GRID_MG_SUBSPACE_MAXITER
 export HASEN_GRID_MG_RUNGS HASEN_GRID_MG_HEATBATH_RUNGS HASEN_GRID_MIXED_CG_RUNGS HASEN_GRID_MIXED_CG_HEATBATH_RUNGS
 echo "at2_run: $mode RUN=$RUN ladder=$ladder layout=$layout n_traj=$n_traj seed=$seed est=${EST_MIN}min left=${LEFT}min TIMEOUT_MIN=$TIMEOUT_MIN"
 echo "at2_run: routes mg=${HASEN_GRID_MG_RUNGS:-none} mg_hb=${HASEN_GRID_MG_HEATBATH_RUNGS:-none} mixed=${HASEN_GRID_MIXED_CG_RUNGS:-none} mixed_hb=${HASEN_GRID_MIXED_CG_HEATBATH_RUNGS:-none} grid_extra='${GRID_EXTRA_ARGS}'"
