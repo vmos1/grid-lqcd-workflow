@@ -66,6 +66,8 @@ do not print: `srun ... numactl -m 0 -N 0 true || exit 1`.
 
 ## Build and runtime environment
 
+Updated on 2026-12-10 08:58 CST · perlmutter
+
 - `source grid-lqcd-workflow/machines/perlmutter.sh` before building or
   running: it pins `cray-mpich/9.0.1`, `cudatoolkit/12.9`, and sets
   `LD_LIBRARY_PATH` from `CRAY_LD_LIBRARY_PATH`. Without that last line the
@@ -79,6 +81,21 @@ do not print: `srun ... numactl -m 0 -N 0 true || exit 1`.
   benchmark, `Benchmark_comms_host_device`) takes ~1 min on one login core and
   is fine there. Grid's own device TUs are the slow ones (~1.3 h per TU) and
   `Benchmark_dwf_fp32` is ~40 min: keep those on a compute node.
+- **MPI on freshly allocated GPU buffers leaks GPU memory.** Slingshot's
+  libfabric registers GPU memory through dmabuf and caches the registrations
+  with no byte limit (`FI_MR_CACHE_MAX_SIZE` defaults to −1). A buffer freed
+  while its registration is cached stays allocated.
+  - Code that sends a new device buffer each call (Grid's distributed FFT, so
+    gauge fixing) grows ~one buffer per call until the card is full. Grid's
+    stencil comms reuse one buffer and are not affected.
+  - Fix: `export FI_MR_CACHE_MAX_SIZE=4294967296` (4 GiB per process).
+  - **Never `FI_MR_CACHE_MAX_COUNT=0`** (cache off): the growth stops, but the
+    transfers delivered garbage (NaN from the first FFT).
+  - No help: `MPICH_GPU_IPC_CACHE_MAX_SIZE` and Grid's `--device-mem`.
+  - The out-of-memory abort hung the processes until Slurm declared NODE_FAIL.
+    Watch `nvidia-smi` and stop the step before a card fills.
+  - Seen 2026-12-08/09, 4 × 40 GB, cray-mpich 9.0.1; details in `__docs`,
+    campaign `l72-ensemble`.
 
 ## Python environment
 
