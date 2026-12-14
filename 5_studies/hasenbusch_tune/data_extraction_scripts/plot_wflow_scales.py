@@ -46,7 +46,9 @@ N_STREAM = 4  # configurations per tune 1 stream: the inner band is sd/sqrt(N_ST
 SLOT = {"baseline": ("#0072B2", "o"), "B1_t48": ("#E69F00", "s"), "B2_t48": ("#009E73", "^"),
         "B2_t24": ("#D55E00", "D"), "chain 2": ("#CC79A7", "v"),
         "D_8_16_32_64": ("#56B4E9", "P"),   # tune 2 finalist, chains run at gauge 128 (2026-11-04)
-        "D_10_40_80": ("#000000", "X")}     # tune 2 hedge, five single draws from cfg_2000
+        "D_10_40_80": ("#000000", "X"),     # tune 2 hedge, five single draws from cfg_2000
+        "baseline ladder (crossover)": ("#56B4E9", "P"), "B1D10": ("#E69F00", "s"),
+        "W170": ("#CC79A7", "D"), "W170L12": ("#009E73", "^")}
 ENS = "cl21_48_96_b6p3_m0p2416_m0p2050"
 # (group, row label, path fragment, colour, marker, filled); top to bottom, first match wins
 ROWS = [
@@ -65,6 +67,12 @@ ROWS = [
     ("Chroma", "Chroma baseline chain 2", "chroma_cfgs/baseg_mds12_base_20_s301/", *SLOT["chain 2"], False),
     ("Chroma", "Chroma B1_t48", "chroma_baseg_mds12_b1_20_s300_cfg", *SLOT["B1_t48"], False),
     ("Chroma", "Chroma B2_t24", "chroma_baseg_mds12_b2t24_20_s300_cfg", *SLOT["B2_t24"], False),
+    # 20-trajectory chains from cfg_2000 saved by the autotune wrapper (seed 300)
+    ("Chroma", "Chroma baseline (crossover)", "at2A_baseline_s300/",
+     *SLOT["baseline ladder (crossover)"], False),
+    ("Chroma", "Chroma B1D10", "at2A_B1D10_c300/", *SLOT["B1D10"], False),
+    ("Chroma", "Chroma W170", "at2A_W170_c300/", *SLOT["W170"], False),
+    ("Chroma", "Chroma W170L12", "at2A_W170L12_c300/", *SLOT["W170L12"], False),
 ]
 pat_flow = re.compile(r"WFLOW (\S+) flow (\d+) (\S+) (\S+) (\S+)")
 pat_plaq = re.compile(r"WFLOW (\S+) (plaq0|plaq0_smeared) (\S+)")

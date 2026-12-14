@@ -43,7 +43,10 @@ SLOTS = [("#0072B2", "o"), ("#E69F00", "s"), ("#009E73", "^"), ("#D55E00", "D"),
 NAMED = {"baseline": ("#0072B2", "o"), "baseline chain 1": ("#0072B2", "o"),
          "baseline chain 2": ("#CC79A7", "v"), "B1_t48": ("#E69F00", "s"),
          "B2_t48": ("#009E73", "^"), "B2_t24": ("#D55E00", "D"),
-         "D_8_16_32_64": ("#56B4E9", "P"), "D_10_40_80": ("#000000", "X")}
+         "D_8_16_32_64": ("#56B4E9", "P"), "D_10_40_80": ("#000000", "X"),
+         # the baseline ladder with the multigrid/CG crossover rule, and three later candidates
+         "baseline ladder (crossover)": ("#56B4E9", "P"), "B1D10": ("#E69F00", "s"),
+         "W170": ("#CC79A7", "D"), "W170L12": ("#009E73", "^")}
 BAND = "#e6e6e6"
 
 
