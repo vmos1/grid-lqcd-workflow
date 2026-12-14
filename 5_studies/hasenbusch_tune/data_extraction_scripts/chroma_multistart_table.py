@@ -12,7 +12,8 @@ and largest abs dH; then the arms pooled over all starts and over each --subset.
 on a start.
 
 Usage: chroma_multistart_table.py <chroma csv> --arms A,B,... --starts s1,s2,...
-       [--grid-csv ms.csv --grid-arms G1,G2,...] [--subset 'TITLE=s1,s2,...' ...]
+       [--grid-csv ms.csv --grid-arms G1,G2,...] [--subset 'TITLE=s1,s2,...' ...] [--no-time]
+--no-time leaves the time columns out, for a table whose arms ran in different codes.
 """
 import argparse
 import csv
@@ -49,11 +50,16 @@ def grid_rows(gr, arm, start):
     return gr.get("%s_%s_%s" % (arm, stream, traj))
 
 
-def pooled(title, starts, arms, ch, gr, grid_arms):
+def pooled(title, starts, arms, ch, gr, grid_arms, no_time=False):
     print("### Pooled over the starts: %s\n" % title)
-    print("| arm | code | starts | trajectories | accepted | ΔH RMS | largest abs ΔH | ⟨e^−ΔH⟩ | "
-          "expected acceptance | time per trajectory | per accepted |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    if no_time:
+        print("| arm | code | starts | trajectories | accepted | ΔH RMS | largest abs ΔH | ⟨e^−ΔH⟩ | "
+              "expected acceptance |")
+        print("|---|---|---|---|---|---|---|---|---|")
+    else:
+        print("| arm | code | starts | trajectories | accepted | ΔH RMS | largest abs ΔH | ⟨e^−ΔH⟩ | "
+              "expected acceptance | time per trajectory | per accepted |")
+        print("|---|---|---|---|---|---|---|---|---|---|---|")
     sets = [(a, "Chroma", chroma_rows) for a in arms] + [(a, "Grid", grid_rows) for a in grid_arms]
     for arm, code, get in sets:
         src = ch if code == "Chroma" else gr
@@ -66,9 +72,12 @@ def pooled(title, starts, arms, ch, gr, grid_arms):
         if not rows:
             continue
         st = stats(rows)
-        print("| %s | %s | %d | %d | %d/%d | %.3f | %.2f | %.2f ± %.2f | %.1f%% | %s s | %s s |" % (
+        line = "| %s | %s | %d | %d | %d/%d | %.3f | %.2f | %.2f ± %.2f | %.1f%% |" % (
             arm, code, ns, st["n"], st["acc"], st["n"], st["rms"], st["big"], st["em"], st["ee"],
-            100 * st["pacc"], format(round(st["t"]), ","), format(round(st["t"] / st["pacc"]), ",")))
+            100 * st["pacc"])
+        if not no_time:
+            line += " %s s | %s s |" % (format(round(st["t"]), ","), format(round(st["t"] / st["pacc"]), ","))
+        print(line)
     print()
 
 
@@ -80,6 +89,8 @@ def main():
     ap.add_argument("--grid-csv")
     ap.add_argument("--grid-arms", default="")
     ap.add_argument("--subset", action="append", default=[])
+    ap.add_argument("--no-time", action="store_true",
+                    help="leave out the time columns (when arms of different codes share the table)")
     a = ap.parse_args()
     ch = load(a.chroma_csv)
     gr = load(a.grid_csv) if a.grid_csv else {}
@@ -105,10 +116,10 @@ def main():
             cells.append("RMS %.3f, max %.2f" % (stats(rows)["rms"], stats(rows)["big"]) if rows else "—")
         print("| %s | %s |" % (s.replace("_", " ").replace("djm", "djm-"), " | ".join(cells)))
     print()
-    pooled("all starts", starts, arms, ch, gr, grid_arms)
+    pooled("all starts", starts, arms, ch, gr, grid_arms, a.no_time)
     for sub in a.subset:
         title, sel = sub.split("=", 1)
-        pooled(title, sel.split(","), arms, ch, gr, grid_arms)
+        pooled(title, sel.split(","), arms, ch, gr, grid_arms, a.no_time)
 
 
 if __name__ == "__main__":
