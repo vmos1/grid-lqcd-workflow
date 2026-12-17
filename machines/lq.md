@@ -10,7 +10,7 @@ project needs on this machine. Campaign facts and numbers belong in `__docs/`
 
 ## Targets and accounts
 
-Updated on 2026-11-20 09:22 CST · fnal_lq
+Updated on 2026-12-17 14:48 CST · fnal_lq
 
 | `LQ_TARGET` | runs on | account | OS | built on | release |
 |---|---|---|---|---|---|
@@ -22,6 +22,14 @@ Updated on 2026-11-20 09:22 CST · fnal_lq
   CPU target, configure included, happens inside a job on lq3.
 - lq3 nodes are always exclusive (`OverSubscribe=EXCLUSIVE`). A job gets the whole node's
   memory unless it asks for less.
+- Allocation balance: `lquota` (site tool, read-only; it prints every project and ignores an
+  argument, so read this project's rows). It reads a file the site refreshes daily. The table
+  labels every row "kcore-hrs", but the lq2 rows are in thousands of **A100 GPU-hours**
+  (matches `sreport -t hours -T gres/gpu cluster AccountUtilizationByUser`); lq1 and lq3 rows
+  are core-hours. The allocation year starts July 1, and the balance is shared by every
+  member of the project. Its "Available" column can differ from total minus used, so quote
+  both. Slurm sets no hour cap; `sshare` usage only sets queue priority. Balances and usage
+  are recorded only in the private docs repo, never here (this repo is public).
 
 ## Queues
 
