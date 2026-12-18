@@ -12,9 +12,11 @@ template surgery. Two kinds of input:
              rest of the ladder (-0.2400, -0.2320, -0.2180, tail -0.1870), the strange
              rational monomial and the multigrid parameters stay as in production. The
              multigrid blocking (3 3 3 4, then 2 2 2 2) needs local extents divisible by
-             6, 6, 6, 8: check the -geom before running.
+             6, 6, 6, 8: check the -geom before running. Starts from a saved field or from
+             Chroma's weak field (--weak-field, with --warmup trajectories skipping the
+             Metropolis test while the field roughens).
   gauge      the gauge monomial alone, same action (beta, u0), one force-gradient level:
-             the quenched stage of a fresh start, from random links or from a saved field.
+             from random links, a weak field or a saved field.
 
 Solver routing (dynamical): multigrid at masses below the crossover, plain QUDA CG at and
 above it (default -0.226: CG at -0.2180 and -0.1870). --mg-all keeps the recipe's
@@ -22,13 +24,18 @@ multigrid at every mass.
 
 Measurements: the thin plaquette every trajectory; every --flow-every trajectories the
 Wilson flow to flow time 10 (200 steps; the action densities give t0 and w0) and the
-topological charge of the flowed field (QTOP_NAIVE, improved definition k5 = 1/20).
+topological charge of the flowed field (QTOP_NAIVE_SPLIT, improved definition k5 = 1/20).
+QTOP_NAIVE_SPLIT is QTOP_NAIVE with its nested shifts done one at a time, which QDP-JIT needs:
+it lives in the hmc built by qtop/perlmutter/build_qtop.sh, not in the installed Chroma.
 
 Each input is re-read after writing and summarised; the summary is the check.
 
   uv run python 5_studies/l72_ensemble/chroma/make_l72_inputs.py dynamical \
       --cfg PADDED.lime --start-update 0 --warmup 15 --ntraj 5 \
       --save-prefix DIR/l72_P --seed 1 2 3 4 --out RUN/hmc_l72_P.ini.xml
+  uv run python 5_studies/l72_ensemble/chroma/make_l72_inputs.py dynamical \
+      --weak-field --start-update 0 --warmup 3 --ntraj 20 \
+      --save-prefix DIR/l72_weak --seed 9 10 11 12 --out RUN/hmc_l72_weak.ini.xml
   uv run python 5_studies/l72_ensemble/chroma/make_l72_inputs.py gauge \
       --random --warmup 50 --ntraj 100 --save-prefix DIR/l72_F0 --seed 5 6 7 8 \
       --out RUN/hmc_l72_F0.ini.xml
@@ -61,6 +68,7 @@ FLOW_OBJECT = "wflow"
 FLOW_NSTEP = 200
 FLOW_TIME = 10
 QTOP_K5 = 0.05
+QTOP_NAME = "QTOP_NAIVE_SPLIT"
 
 
 def set_nrow(root):
@@ -118,9 +126,9 @@ def _elem(parent, tag, text=None):
     return node
 
 
-def add_flow(root, every):
-    """Wilson flow, the topological charge of the flowed field, then free the flowed field.
-    All three run on the same trajectories (Chroma: update number % Frequency == 0)."""
+def add_flow(root, every, qtop=True):
+    """Wilson flow, the topological charge of the flowed field (unless qtop is False), then
+    free the flowed field. All run on the same trajectories (update number % Frequency == 0)."""
     inline = root.find(".//InlineMeasurements")
     measurements = []
 
@@ -137,15 +145,16 @@ def add_flow(root, every):
     _elem(n, "gauge_out", FLOW_OBJECT)
     measurements.append(flow)
 
-    qtop = ET.Element("elem")
-    _elem(qtop, "Name", "QTOP_NAIVE")
-    _elem(qtop, "Frequency", every)
-    p = _elem(qtop, "Param")
-    _elem(p, "version", 1)
-    _elem(p, "k5", QTOP_K5)
-    n = _elem(qtop, "NamedObject")
-    _elem(n, "gauge_id", FLOW_OBJECT)
-    measurements.append(qtop)
+    if qtop:
+        q = ET.Element("elem")
+        _elem(q, "Name", QTOP_NAME)
+        _elem(q, "Frequency", every)
+        p = _elem(q, "Param")
+        _elem(p, "version", 1)
+        _elem(p, "k5", QTOP_K5)
+        n = _elem(q, "NamedObject")
+        _elem(n, "gauge_id", FLOW_OBJECT)
+        measurements.append(q)
 
     erase = ET.Element("elem")
     _elem(erase, "Name", "ERASE_NAMED_OBJECT")
@@ -158,6 +167,15 @@ def add_flow(root, every):
     pos = 1 if len(inline) else 0
     for i, m in enumerate(measurements):
         inline.insert(pos + i, m)
+
+
+def results_in_main_output(root):
+    """Drop <xml_file> from every measurement: the recipe writes some into subdirectories
+    (./plaquette/...) that Chroma does not create; without it they go to the output XML."""
+    for elem in root.find(".//InlineMeasurements"):
+        node = elem.find("xml_file")
+        if node is not None:
+            elem.remove(node)
 
 
 def drop_measurement(root, name):
@@ -266,6 +284,10 @@ def main():
     def common(p):
         start = p.add_mutually_exclusive_group(required=True)
         start.add_argument("--cfg", help="start field (SciDAC/ILDG LIME, read as SZINQIO)")
+        start.add_argument("--weak-field", action="store_true",
+                           help="start from Chroma's weak field (WEAK_FIELD: each link a product "
+                                "of three SU(2)-subgroup matrices with random angles up to "
+                                "0.02*2pi, fixed in the code; plaquette near 1)")
         if p.prog.endswith("gauge"):
             start.add_argument("--random", action="store_true", help="start from random links")
         p.add_argument("--start-update", type=int, default=0,
@@ -282,6 +304,8 @@ def main():
                        help="QDP++ RNG seed, 4 words; different for every stream and restart")
         p.add_argument("--flow-every", type=int, default=5,
                        help="Wilson flow and topological charge every N trajectories (0: off)")
+        p.add_argument("--no-qtop", action="store_true",
+                       help="flow without the topological charge (%s)" % QTOP_NAME)
         p.add_argument("--out", required=True, help="input file to write")
 
     dyn = sub.add_parser("dynamical", help="2+1 flavours, production action and ladder")
@@ -326,11 +350,14 @@ def main():
 
     if args.cfg:
         set_cfg(root, "SZINQIO", os.path.abspath(args.cfg))
+    elif args.weak_field:
+        set_cfg(root, "WEAK_FIELD", "weak_field")
     else:
         set_cfg(root, "DISORDERED", "random")
     set_control(root, args)
+    results_in_main_output(root)
     if args.flow_every > 0:
-        add_flow(root, args.flow_every)
+        add_flow(root, args.flow_every, qtop=not args.no_qtop)
 
     tree.write(args.out, encoding="UTF-8", xml_declaration=True)
     if args.kind == "dynamical":
